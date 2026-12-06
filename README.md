@@ -1,5 +1,7 @@
 # BookingBlock - Hotel Management Backend
 
+<p align="center"><img src="docs/banner.svg" width="100%" alt="BookingBlock banner"/></p>
+
 A robust, scalable backend for a multi-tenant hotel management platform. Hollux empowers users to book hotels, publish their own listings, and enables admins to oversee the entire marketplace. Built with Spring Boot and PostgreSQL, Hollux delivers secure, real-time hotel booking and management capabilities.
 
 ## 🚀 Features
