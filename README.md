@@ -21,6 +21,20 @@ A robust, scalable backend for a multi-tenant hotel management platform. Hollux 
 - **JUnit** – Automated testing
 - **Postman** – API documentation and testing
 
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    C["Client<br/>Postman / UI"] -->|JWT| API["REST Controllers<br/>Auth · Hotel · Booking · Inventory · Admin"]
+    API --> SV["Services<br/>Booking · Checkout · Inventory · Pricing"]
+    SV --> PR["Pricing strategies<br/>Base · Occupancy · Surge · Holiday · Urgency"]
+    SV --> DB[("PostgreSQL<br/>User · Hotel · Room · Inventory · Booking · Payment")]
+    PAY["Payment gateway"] -->|webhook| API
+    SV <--> PAY
+```
+
+**Booking flow:** browse hotels → price computed by strategy chain → inventory row locked → guests added → payment initiated → webhook confirms → booking confirmed.
+
 ## 🛣️ API Endpoints
 
 Below are some of the key RESTful API endpoints provided by Hollux. For full details and request/response examples, see the Postman collection in the repository.
