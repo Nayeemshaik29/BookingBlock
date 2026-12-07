@@ -1,128 +1,115 @@
-# BookingBlock - Hotel Management Backend
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset=".github/assets/banner-light.svg">
+    <img src=".github/assets/banner-dark.svg" width="100%" alt="BookingBlock: five price layers stack up, from base price to holiday.">
+  </picture>
+</p>
 
-<p align="center"><img src="docs/banner.svg" width="100%" alt="BookingBlock banner"/></p>
+BookingBlock is the backend of a hotel booking platform. Hotel managers publish hotels and rooms and see bookings and reports. Guests search, book, add guests and pay through Stripe. Prices change with demand, so the same room costs different amounts on different dates.
 
-A robust, scalable backend for a multi-tenant hotel management platform. Hollux empowers users to book hotels, publish their own listings, and enables admins to oversee the entire marketplace. Built with Spring Boot and PostgreSQL, Hollux delivers secure, real-time hotel booking and management capabilities.
+![Java](https://img.shields.io/badge/Java-21-2E2A1F?logo=openjdk&logoColor=7FD1AE)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.5.0-2E2A1F?logo=springboot&logoColor=7FD1AE)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-2E2A1F?logo=postgresql&logoColor=7FD1AE)
+![Stripe](https://img.shields.io/badge/Stripe-Checkout-2E2A1F?logo=stripe&logoColor=F4A261)
+![JWT](https://img.shields.io/badge/JWT-2E2A1F?logo=jsonwebtokens&logoColor=F4A261)
 
-## 🚀 Features
+## How a booking works
 
-- **JWT Authentication & Authorization:** Secure endpoints and user data with industry-standard token-based security.
-- **Hotel Publishing & Booking:** Users can list their hotels and guests can book rooms with real-time availability.
-- **Inventory & Locking:** Prevents overbooking and ensures data integrity during concurrent requests.
-- **Dynamic Pricing Engine:** Implements the Strategy pattern for flexible, rule-based pricing.
-- **Payment Integration:** Seamless and secure payment gateway for transactions.
-- **Yearly Reports:** Generate detailed financial and operational reports for admins and hotel owners.
-- **Modular Architecture:** Clean separation of concerns using DTOs, entities, and service layers.
-- **Real-Time Availability:** Instantly reflects room status and inventory changes.
+```mermaid
+stateDiagram-v2
+    [*] --> RESERVED: POST /bookings/init (locks inventory)
+    RESERVED --> GUESTS_ADDED: addGuests
+    GUESTS_ADDED --> PAYMENTS_PENDING: payments (Stripe Checkout session)
+    PAYMENTS_PENDING --> CONFIRMED: Stripe webhook
+    CONFIRMED --> CANCELLED: cancel (refund)
+```
 
-## 🏗️ Tech Stack
+Adding guests or paying on an old booking fails with "Booking has already expired" after 10 minutes. An `EXPIRED` status exists in the enum, but the code never sets it.
 
-- **Spring Boot** – Rapid development and robust REST API support
-- **PostgreSQL** – Reliable, scalable relational database
-- **Lombok** – Boilerplate reduction for cleaner code
-- **JUnit** – Automated testing
-- **Postman** – API documentation and testing
+Reserving a room locks the matching inventory rows (`PESSIMISTIC_WRITE`), so two guests cannot book the last room at once.
 
-## 🏗️ Architecture
+## Dynamic pricing
+
+`PricingService` wraps a base price in four decorators. Each one multiplies the price from the layer below.
+
+| Layer | Rule |
+|---|---|
+| Base | The room's base price |
+| Surge | Multiplied by the inventory row's `surgeFactor` |
+| Occupancy | x1.2 when more than 80% of rooms are booked |
+| Urgency | x1.15 when the date is within the next 7 days |
+| Holiday | x1.25 on holiday dates |
+
+`PricingUpdateService` recalculates prices for every hotel in batches of 100 and keeps a `HotelMinPrice` table for fast search.
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    C["Client<br/>Postman / UI"] -->|JWT| API["REST Controllers<br/>Auth · Hotel · Booking · Inventory · Admin"]
-    API --> SV["Services<br/>Booking · Checkout · Inventory · Pricing"]
-    SV --> PR["Pricing strategies<br/>Base · Occupancy · Surge · Holiday · Urgency"]
-    SV --> DB[("PostgreSQL<br/>User · Hotel · Room · Inventory · Booking · Payment")]
-    PAY["Payment gateway"] -->|webhook| API
-    SV <--> PAY
+    C["Client"] -->|"/api/v1, JWT"| API["Controllers<br/>Auth · Hotel · Room · Booking · Inventory · User"]
+    API --> SV["Services<br/>Booking · Checkout · Inventory · Hotel · Room"]
+    SV --> PR["PricingService<br/>decorator chain"]
+    SV --> DB[("PostgreSQL")]
+    SV <-->|Checkout session| ST["Stripe"]
+    ST -->|"POST /webhook/payment"| API
+    SCH["Scheduled price update"] --> PR
+    SCH --> DB
 ```
 
-**Booking flow:** browse hotels → price computed by strategy chain → inventory row locked → guests added → payment initiated → webhook confirms → booking confirmed.
+## API
 
-## 🛣️ API Endpoints
+All paths start with `/api/v1`. Admin routes need the `HOTEL_MANAGER` role; bookings and users need a signed-in user.
 
-Below are some of the key RESTful API endpoints provided by Hollux. For full details and request/response examples, see the Postman collection in the repository.
+| Area | Endpoints |
+|---|---|
+| Auth | `POST /auth/signup`, `/auth/login`, `/auth/refresh` |
+| Browse | `GET /hotels/search`, `GET /hotels/{hotelId}/info` |
+| Bookings | `POST /bookings/init`, `/{bookingId}/addGuests`, `/{bookingId}/payments`, `/{bookingId}/cancel`, `/{bookingId}/status` |
+| User | `GET` and `PATCH /users/profile`, `GET /users/myBookings` |
+| Hotel admin | `POST`, `GET`, `PUT`, `DELETE /admin/hotels`, `PATCH /{hotelId}/activate`, `GET /{hotelId}/bookings`, `GET /{hotelId}/reports` |
+| Room admin | `POST`, `GET`, `PUT`, `DELETE /admin/hotels/{hotelId}/rooms` |
+| Inventory admin | `GET` and `PATCH /admin/inventory/rooms/{roomId}` |
+| Stripe | `POST /webhook/payment` |
 
-### Authentication
-![Alt Text](Docs/Images/Auth_contr.png)
+Controller screenshots from Swagger are in [Docs/Images](Docs/Images). The app also serves Swagger UI through springdoc.
 
-## User Controller
-![Alt Text](Docs/Images/User_contr.png)
+## Run it locally
 
-### Hotel Controller
-![Alt Text](Docs/Images/Hotel_browser_contr.png)
+You need JDK 21 and PostgreSQL.
 
-### Hotel Booking Controller
-![Alt Text](Docs/Images/Hotel_booking_contr.png)
-
-### Admin Controller
-![Alt Text](Docs/Images/Hotel_contr.png)
-
-
----
-
-For more endpoints and usage details, refer to the API documentation and Postman collection included
-
-## 📦 Project Structure
-
-```
-src/
-├── main/
-│   ├── java/
-│   │   └── com/example/projects/HolluxApp/
-│   │       ├── dto/           # Data Transfer Objects (e.g., BookingDto, GuestDto)
-│   │       ├── entity/        # Database entities (e.g., Booking, Guest, Hotel)
-│   │       ├── repository/    # Spring Data JPA repositories (e.g., BookingRepository)
-│   │       ├── service/       # Business logic and services (e.g., BookingService, PaymentService)
-│   │       ├── controller/    # REST API controllers (e.g., BookingController, HotelController)
-│   │       ├── strategy/      # Pricing strategies and related patterns
-│   │       ├── config/        # Configuration classes (e.g., SecurityConfig, SwaggerConfig)
-│   │       ├── util/          # Utility/helper classes
-│   │       └── HolluxApplication.java
-│   └── resources/
-│       ├── application.properties
-│       └── static/          
-│       └── templates/         
-└── test/
-
+```bash
+git clone https://github.com/Nayeemshaik29/BookingBlock.git
+cd BookingBlock/BookingBlock
+createdb BB
+export DB_USERNAME=postgres DB_PASSWORD=<your password>
+# also set the Stripe secret key and webhook secret named in src/main/resources/application.properties
+./mvnw spring-boot:run
 ```
 
-## 📖 Example DTO
+The app starts under `http://localhost:8080/api/v1`, with the schema created by Hibernate (`ddl-auto=update`).
 
-```java
-@Data
-public class BookingDto {
-    private Long id;
-    private Integer roomsCount;
-    private LocalDate checkInDate;
-    private LocalDate checkOutDate;
-    private LocalDateTime createdAt;
-    private LocalDateTime updatedAt;
-    private BookingStatus bookingStatus;
-    private Set<GuestDto> guests;
-    private BigDecimal amount;
-}
+## Known issues
+
+- `jwt.secretKey` in `application.properties` is a literal value in the repository. Move it to an environment variable and rotate it.
+- The price update job uses the cron `*/5 * * * * *`, which runs every 5 seconds, while the comment above it says "every hour".
+- There is no Postman collection in the repository.
+
+## Project structure
+
+```
+BookingBlock/src/main/java/com/example/projects/HolluxApp/
+├── controller/   REST controllers
+├── service/      booking, checkout, inventory, pricing update
+├── strategy/     pricing decorators
+├── entity/       Hotel, Room, Inventory, Booking, Guest, Payment, User, HotelMinPrice
+├── repository/   Spring Data JPA, with pessimistic locks on inventory
+├── security/     JWT service, filter and web security config
+└── config/       CORS, mapper, Stripe
+Docs/Images/        controller screenshots
 ```
 
-## 🛠️ Getting Started
+## Author
 
-1. **Clone the repository:**
-   ```
-   git clone https://github.com/yourusername/BookingBlock.git
-   ```
-2. **Configure PostgreSQL** in `application.properties`.
-3. **Build and run:**
-   ```
-   ./mvnw spring-boot:run
-   ```
-4. **Test APIs** using Postman collections provided in the repo.
-
-## 📈 Contributing
-
-Pull requests are welcome! For major changes, please open an issue first to discuss what you would like to change.
-
-## 📄 License
-
-This project is licensed under the MIT License.
-
----
-
-**BookingBlock** – Powering the next generation of hotel management
+**Shaik Nayeem Basha**, Associate Software Engineer.
+[GitHub](https://github.com/Nayeemshaik29) · [LinkedIn](https://www.linkedin.com/in/Nayeemshaik29)
